@@ -20,6 +20,30 @@ def _learner(hass: HomeAssistant) -> Learner | None:
     return entries[0].runtime_data if entries else None
 
 
+def _format_slot(value: Any) -> str:
+    if isinstance(value, list):
+        return ", ".join(_format_slot(item) for item in value)
+    return str(value)
+
+
+def describe_translation(entry: dict[str, Any]) -> str:
+    """Short line for what a learned phrase does, for the captured list."""
+    parts = []
+    for call in entry.get("calls") or []:
+        name = call["name"].partition("__")[2] or call["name"]
+        args = call.get("slots", call.get("args", {}))
+        rendered = ", ".join(
+            f"{key}={_format_slot(value)}"
+            for key, value in args.items()
+            if value not in (None, "")
+        )
+        parts.append(f"{name}({rendered})" if rendered else name)
+    text = "; ".join(parts)
+    if entry.get("room_relative"):
+        text += ", in the speaking device's area"
+    return text
+
+
 def describe_action(hass: HomeAssistant, entry: dict[str, Any]) -> str:
     """Human-readable summary of what approving an entry will do."""
     parts = []

@@ -14,10 +14,11 @@ from .const import (
     DECISIONS,
     DOMAIN,
     SIGNAL_UPDATED,
+    STATUS_APPROVED,
     STATUS_PROPOSED,
 )
 from .learner import Learner
-from .repairs import describe_action, describe_entities, describe_notes
+from .repairs import describe_action, describe_entities, describe_notes, describe_translation
 
 
 def _learner(hass: HomeAssistant) -> Learner | None:
@@ -33,10 +34,15 @@ def async_register(hass: HomeAssistant) -> None:
 
 
 def review_snapshot(hass: HomeAssistant) -> dict[str, Any]:
-    """Counts and every proposal waiting for review, oldest first."""
+    """Counts, proposals waiting for review, and approved custom phrases."""
     learner = _learner(hass)
     if learner is None:
-        return {"loaded": False, "counts": {}, "pending": []}
+        return {"loaded": False, "counts": {}, "pending": [], "captured": []}
+    approved = sorted(
+        learner.store.by_status(STATUS_APPROVED),
+        key=lambda entry: entry.get("updated") or entry.get("created") or "",
+        reverse=True,
+    )
     return {
         "loaded": True,
         "counts": learner.store.counts(),
@@ -52,6 +58,14 @@ def review_snapshot(hass: HomeAssistant) -> dict[str, Any]:
                 "updated": entry.get("updated"),
             }
             for entry in learner.store.by_status(STATUS_PROPOSED)
+        ],
+        "captured": [
+            {
+                "id": entry["id"],
+                "phrase": entry["sentence"],
+                "translation": describe_translation(entry),
+            }
+            for entry in approved
         ],
     }
 

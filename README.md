@@ -64,15 +64,15 @@ Assist Learner includes a dashboard card, and loads it for you, so there's no re
 type: custom:assist-learner-card
 ```
 
-Collapsed, the card shows how many learned commands are waiting for review, and how many different commands Assist Learner has captured all-time. Tap it to expand the list of commands waiting for review. For each one you can edit the wording, then **Approve** it, choose **Later** (decide when heard again), or **Reject** it (never proposed again). With two or more waiting, tick several and act on them all at once. The list updates live, including when you review in Repairs instead.
+Collapsed, the card shows how many learned commands are waiting for review, and how many different commands Assist Learner has captured all-time. Tap **to review** or **captured** to open that list. Opening one closes the other, and tapping the open one collapses the card. In review, edit the wording, then **Approve** it, choose **Later** (decide when heard again), or **Reject** it (never proposed again). With two or more waiting, tick several and act on them all at once. Captured lists each custom phrase you've added and what it does, newest first. Both lists update live, including when you review in Repairs instead.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `entity` | the Assist Learner status sensor | Where the collapsed counts come from |
 | `title` | `Assist Learner` | Card heading |
-| `expanded` | `false` | Start with the review list open |
+| `expanded` | `false` | Start with the review list open. Captured stays collapsed until tapped |
 
-Anyone who can see the dashboard sees the counts. Only administrators can open the list and review commands, the same as in Repairs.
+Anyone who can see the dashboard sees the counts. Only administrators can open either list, the same as in Repairs.
 
 ## Status and actions
 

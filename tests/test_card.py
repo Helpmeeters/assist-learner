@@ -54,6 +54,7 @@ async def test_subscribe_and_bulk_review(
     assert snapshot["loaded"] is True
     assert snapshot["counts"]["proposed"] == 2
     assert snapshot["counts"]["captured_total"] == 2
+    assert snapshot["captured"] == []
     first = snapshot["pending"][0]
     assert first["id"] == dark["id"]
     assert first["heard"] == "it's too dark in here"
@@ -81,6 +82,13 @@ async def test_subscribe_and_bulk_review(
     assert events[-1]["pending"] == []
     assert events[-1]["counts"]["approved"] == 1
     assert events[-1]["counts"]["deferred"] == 1
+    assert events[-1]["captured"] == [
+        {
+            "id": dark["id"],
+            "phrase": "it's (too|so) dark in here",
+            "translation": "HassTurnOn(domain=light), in the speaking device's area",
+        }
+    ]
 
     assert dark["status"] == "approved"
     assert bright["status"] == "deferred"

@@ -14,22 +14,36 @@ const STYLES = `
   ha-card { overflow: hidden; }
   button { font: inherit; color: inherit; }
   .header {
-    display: flex; align-items: center; gap: 12px; width: 100%;
-    padding: 16px; background: none; border: none; cursor: pointer; text-align: left;
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 16px; text-align: left;
   }
-  .header:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
   .header ha-icon.main { color: var(--state-icon-color, var(--primary-color)); }
   .title { flex: 1; font-size: 1.1em; font-weight: 500; }
-  .stats { display: flex; gap: 20px; }
-  .stat { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+  .stats { display: flex; gap: 4px; }
+  button.stat {
+    display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2;
+    padding: 4px 8px; border: none; border-radius: 8px; background: none; cursor: pointer;
+  }
+  button.stat:hover, button.stat[aria-expanded="true"] {
+    background: var(--secondary-background-color);
+  }
+  button.stat:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
   .stat .value { font-size: 1.5em; font-weight: 500; }
-  .stat .label { font-size: 0.8em; color: var(--secondary-text-color); }
+  .stat .label {
+    display: flex; align-items: center; gap: 2px;
+    font-size: 0.8em; color: var(--secondary-text-color);
+  }
   .stat.waiting .value { color: var(--primary-color); }
   .stat.waiting.zero .value { color: var(--primary-text-color); }
-  .chevron { color: var(--secondary-text-color); transition: transform 0.2s; }
-  :host([expanded]) .chevron { transform: rotate(180deg); }
+  .chevron {
+    width: 18px; height: 18px; --mdc-icon-size: 18px;
+    color: var(--secondary-text-color); transition: transform 0.2s;
+  }
+  :host([section="review"]) .stat.waiting .chevron,
+  :host([section="captured"]) .stat.captured .chevron { transform: rotate(180deg); }
   .body { display: none; border-top: 1px solid var(--divider-color); }
-  :host([expanded]) .body { display: block; }
+  :host([section="review"]) .body.review,
+  :host([section="captured"]) .body.captured { display: block; }
   .message { padding: 16px; color: var(--secondary-text-color); }
   .message.error { color: var(--error-color); }
   .message:empty { display: none; }
@@ -74,13 +88,25 @@ const STYLES = `
     border-color: var(--primary-color);
   }
   .btn.reject { color: var(--error-color); }
+  .phrases { max-height: var(--assist-learner-list-height, 480px); overflow-y: auto; }
+  .phrase {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px;
+    padding: 8px 16px; border-bottom: 1px solid var(--divider-color);
+  }
+  .phrase:last-child { border-bottom: none; }
+  .phrase .from { font-weight: 500; overflow-wrap: anywhere; }
+  .phrase .to {
+    margin-left: auto; font-size: 0.85em; color: var(--secondary-text-color);
+    overflow-wrap: anywhere; text-align: right;
+  }
+  .phrase .to::before { content: "→ "; }
 `;
 
 class AssistLearnerCard extends HTMLElement {
   constructor() {
     super();
     this._shadow = this.attachShadow({ mode: "open" });
-    this._expanded = false;
+    this._section = null;
     this._snapshot = null;
     this._error = null;
     this._notice = null;
@@ -101,7 +127,7 @@ class AssistLearnerCard extends HTMLElement {
     const labels = {
       entity: "Assist Learner status sensor",
       title: "Title",
-      expanded: "Start expanded",
+      expanded: "Start with review open",
     };
     return {
       schema: [
@@ -115,20 +141,23 @@ class AssistLearnerCard extends HTMLElement {
 
   setConfig(config) {
     if (!config) throw new Error("Invalid configuration");
+    const first = !this._config;
+    const expandedChanged =
+      !first && Boolean(config.expanded) !== Boolean(this._config.expanded);
     this._config = config;
     if (!this._els) this._build();
     this._els.title.textContent = config.title || "Assist Learner";
-    this._setExpanded(Boolean(config.expanded));
+    if (first || expandedChanged) this._setSection(config.expanded ? "review" : null);
   }
 
   set hass(hass) {
     this._hass = hass;
     this._renderCounts();
-    if (this._expanded) this._subscribe();
+    if (this._section) this._subscribe();
   }
 
   connectedCallback() {
-    if (this._expanded) this._subscribe();
+    if (this._section) this._subscribe();
   }
 
   disconnectedCallback() {
@@ -136,7 +165,9 @@ class AssistLearnerCard extends HTMLElement {
   }
 
   getCardSize() {
-    return this._expanded ? 3 + 2 * (this._snapshot?.pending.length ?? 0) : 2;
+    if (this._section === "review") return 3 + 2 * (this._snapshot?.pending.length ?? 0);
+    if (this._section === "captured") return 3 + (this._snapshot?.captured.length ?? 0);
+    return 2;
   }
 
   getGridOptions() {
@@ -151,41 +182,54 @@ class AssistLearnerCard extends HTMLElement {
     this._shadow.innerHTML = `
       <style>${STYLES}</style>
       <ha-card>
-        <button class="header" type="button" aria-expanded="false">
+        <div class="header">
           <ha-icon class="main" icon="mdi:head-lightbulb-outline"></ha-icon>
           <span class="title"></span>
           <span class="stats">
-            <span class="stat waiting"><span class="value">–</span><span class="label">to review</span></span>
-            <span class="stat captured"><span class="value">–</span><span class="label">captured</span></span>
+            <button class="stat waiting" type="button" aria-expanded="false">
+              <span class="value">–</span>
+              <span class="label">to review <ha-icon class="chevron" icon="mdi:chevron-down" aria-hidden="true"></ha-icon></span>
+            </button>
+            <button class="stat captured" type="button" aria-expanded="false">
+              <span class="value">–</span>
+              <span class="label">captured <ha-icon class="chevron" icon="mdi:chevron-down" aria-hidden="true"></ha-icon></span>
+            </button>
           </span>
-          <ha-icon class="chevron" icon="mdi:chevron-down"></ha-icon>
-        </button>
-        <div class="body">
+        </div>
+        <div class="body review">
           <div class="bulk" hidden>
             <label><input type="checkbox" class="select-all" /><span class="selected-label">Select all</span></label>
             <button class="btn approve" type="button" data-decision="approve">Approve</button>
             <button class="btn" type="button" data-decision="defer" title="Hide until heard again">Later</button>
             <button class="btn reject" type="button" data-decision="reject" title="Never propose again">Reject</button>
           </div>
-          <div class="message"></div>
+          <div class="message review-message"></div>
           <div class="list"></div>
+        </div>
+        <div class="body captured">
+          <div class="message captured-message"></div>
+          <div class="phrases"></div>
         </div>
       </ha-card>
     `;
     const $ = (selector) => this._shadow.querySelector(selector);
     this._els = {
-      header: $(".header"),
       title: $(".title"),
+      reviewBtn: $(".stat.waiting"),
+      capturedBtn: $(".stat.captured"),
       waiting: $(".stat.waiting"),
       captured: $(".stat.captured"),
       bulk: $(".bulk"),
       selectAll: $(".select-all"),
       selectedLabel: $(".selected-label"),
       bulkButtons: [...this._shadow.querySelectorAll(".bulk .btn")],
-      message: $(".message"),
+      reviewMessage: $(".review-message"),
+      capturedMessage: $(".captured-message"),
       list: $(".list"),
+      phrases: $(".phrases"),
     };
-    this._els.header.addEventListener("click", () => this._setExpanded(!this._expanded));
+    this._els.reviewBtn.addEventListener("click", () => this._toggleSection("review"));
+    this._els.capturedBtn.addEventListener("click", () => this._toggleSection("captured"));
     this._els.selectAll.addEventListener("change", (ev) => {
       const pending = this._snapshot?.pending ?? [];
       this._selected = ev.target.checked ? new Set(pending.map((p) => p.id)) : new Set();
@@ -196,17 +240,23 @@ class AssistLearnerCard extends HTMLElement {
     }
   }
 
-  _setExpanded(expanded) {
-    this._expanded = expanded;
-    this.toggleAttribute("expanded", expanded);
-    this._els.header.setAttribute("aria-expanded", String(expanded));
-    if (expanded) {
+  _toggleSection(section) {
+    this._setSection(this._section === section ? null : section);
+  }
+
+  _setSection(section) {
+    this._section = section || null;
+    this._els.reviewBtn.setAttribute("aria-expanded", String(this._section === "review"));
+    this._els.capturedBtn.setAttribute("aria-expanded", String(this._section === "captured"));
+    if (this._section) this.setAttribute("section", this._section);
+    else this.removeAttribute("section");
+    if (this._section) {
       this._subscribeFailed = false;
       this._subscribe();
     } else {
       this._unsubscribe();
     }
-    this._renderList();
+    this._renderBody();
   }
 
   async _subscribe() {
@@ -223,15 +273,15 @@ class AssistLearnerCard extends HTMLElement {
       this._subscribeFailed = true;
       this._error =
         err?.code === "unauthorized"
-          ? "Only administrators can review learned commands."
+          ? "Only administrators can see learned commands."
           : err?.code === "unknown_command"
             ? "Restart Home Assistant to finish installing Assist Learner."
             : `Couldn't load commands to review: ${err?.message ?? err}`;
     } finally {
       this._subscribing = false;
     }
-    if (this._unsub && (!this._expanded || !this.isConnected)) this._unsubscribe();
-    this._renderList();
+    if (this._unsub && (!this._section || !this.isConnected)) this._unsubscribe();
+    this._renderBody();
   }
 
   _unsubscribe() {
@@ -249,7 +299,7 @@ class AssistLearnerCard extends HTMLElement {
     for (const id of [...this._selected]) if (!ids.has(id)) this._selected.delete(id);
     for (const id of [...this._edits.keys()]) if (!ids.has(id)) this._edits.delete(id);
     this._renderCounts();
-    this._renderList();
+    this._renderBody();
   }
 
   _renderCounts() {
@@ -265,16 +315,28 @@ class AssistLearnerCard extends HTMLElement {
     show(this._els.captured, counts.captured_total);
   }
 
+  _renderBody() {
+    if (!this._els) return;
+    if (this._section === "review") this._renderList();
+    else if (this._section === "captured") this._renderCaptured();
+  }
+
+  _statusMessage() {
+    if (this._error) return { error: true, text: this._error };
+    if (!this._snapshot) return { error: false, text: "Loading…" };
+    if (!this._snapshot.loaded) return { error: false, text: "Assist Learner isn't loaded." };
+    return null;
+  }
+
   _renderList() {
-    if (!this._els || !this._expanded) return;
-    const { list, message, bulk } = this._els;
+    if (!this._els || this._section !== "review") return;
+    const { list, reviewMessage: message, bulk } = this._els;
     const snapshot = this._snapshot;
     const pending = snapshot?.loaded ? snapshot.pending : [];
 
-    message.classList.toggle("error", Boolean(this._error));
-    if (this._error) message.textContent = this._error;
-    else if (!snapshot) message.textContent = "Loading…";
-    else if (!snapshot.loaded) message.textContent = "Assist Learner isn't loaded.";
+    const status = this._statusMessage();
+    message.classList.toggle("error", Boolean(status?.error));
+    if (status) message.textContent = status.text;
     else if (this._notice) message.textContent = this._notice;
     else if (!pending.length) {
       message.textContent = "Nothing to review. New commands show up here after you've said them a couple of times.";
@@ -305,6 +367,33 @@ class AssistLearnerCard extends HTMLElement {
     for (const button of this._els.bulkButtons) {
       button.disabled = !selected || this._busy.size > 0;
     }
+  }
+
+  _renderCaptured() {
+    if (!this._els || this._section !== "captured") return;
+    const { phrases, capturedMessage: message } = this._els;
+    const items = this._snapshot?.loaded ? (this._snapshot.captured ?? []) : [];
+    const status = this._statusMessage();
+    message.classList.toggle("error", Boolean(status?.error));
+    if (status) message.textContent = status.text;
+    else if (!items.length) {
+      message.textContent = "No custom phrases yet. Approved commands show up here with what they do.";
+    } else message.textContent = "";
+
+    phrases.replaceChildren(
+      ...items.map((item) => {
+        const row = document.createElement("div");
+        row.className = "phrase";
+        const from = document.createElement("div");
+        from.className = "from";
+        from.textContent = item.phrase;
+        const to = document.createElement("div");
+        to.className = "to";
+        to.textContent = item.translation;
+        row.append(from, to);
+        return row;
+      }),
+    );
   }
 
   _createRow(id) {
@@ -417,7 +506,7 @@ const register = () => {
   window.customCards.push({
     type: CARD_TYPE,
     name: "Assist Learner",
-    description: "Commands waiting for review and captured so far. Expand to approve, defer, or reject them.",
+    description: "Commands waiting for review, and the custom phrases already captured. Open either list.",
     preview: true,
     documentationURL: "https://github.com/Helpmeeters/assist-learner#dashboard-card",
   });
