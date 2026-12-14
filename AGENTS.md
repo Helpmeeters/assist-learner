@@ -154,7 +154,7 @@ EOF
 Change `call(...)` for the command you need. Commands that already work:
 
 - Registries: `config/area_registry/list`, `config/floor_registry/list`, `config/entity_registry/list`, `config/device_registry/list`, `get_states`
-- Install a release: treetop uses Home Assistant Marketplace (`update.assist_learner_update`). Refresh with `call_service` `homeassistant.update_entity` targeting `update.assist_learner_update`, poll `get_states` until `latest_version` is `vX.Y.Z`, then call `update.install` targeting `update.assist_learner_update` with `service_data: { "version": "vX.Y.Z" }`. Allow 90 seconds. Before the first GitHub release, this entity's versions were the commit `31f1ce1` and `release_url` had no `/releases/tag/`. Once a tag exists, install the tag, not a commit SHA.
+- Install a release: treetop uses Home Assistant Marketplace. The repository id is `1390126277` and the update entity is `update.assist_learner_update`. `homeassistant.update_entity` alone can leave `latest_version` on the old commit. Call `marketplace/repository/info` with `{ "repository_id": "1390126277" }` first, then `homeassistant.update_entity`, then poll `get_states` until `latest_version` is `vX.Y.Z`. Install with `update.install` targeting `update.assist_learner_update` and `service_data: { "version": "vX.Y.Z" }`. `marketplace/repository/info` then reports `installed_version` `vX.Y.Z` and `status` `pending-restart`. Before the first GitHub release, the entity's versions were the commit `31f1ce1`. Once a tag exists, install the tag, not a commit SHA.
 - Proof is an HTTP GET of `$HASS_URL/assist_learner/assist-learner-card.js` with `Authorization: Bearer <token>` whose body contains the change. The page cache key is `?v=` plus the first 12 hex characters of the SHA-256 of that file. It is registered when Home Assistant starts. Reloading the config entry does not register it again.
 - Do not add a Lovelace resource for this card, and do not change another integration's resource.
 
@@ -192,10 +192,10 @@ Do not change git config. Do not skip hooks. Commit only when the task asks you 
 
 Wonderwood runs the Marketplace copy. Follow "Ship a change" through the GitHub release, then update Home Assistant on every release:
 
-1. Refresh `update.assist_learner_update` with `call_service` `homeassistant.update_entity`, wait until `latest_version` is `vX.Y.Z`, then call `update.install` targeting `update.assist_learner_update` with `service_data: { "version": "vX.Y.Z" }`.
+1. Call `marketplace/repository/info` with `{ "repository_id": "1390126277" }`, then `call_service` `homeassistant.update_entity` on `update.assist_learner_update`. Wait until that entity's `latest_version` is `vX.Y.Z`, then `update.install` with `service_data: { "version": "vX.Y.Z" }`. Info should then show `installed_version` `vX.Y.Z` and `status` `pending-restart`.
 2. GET `$HASS_URL/assist_learner/assist-learner-card.js` with the bearer token. The body must contain the change. This can succeed before the running process has loaded the new Python.
-3. Call `homeassistant.restart`. The card URL and the websocket API are registered at startup. Wait until websocket auth works again and `update.assist_learner_update` shows `installed_version` `vX.Y.Z` with `in_progress` false.
-4. GET the card again and confirm the frontend page references `assist-learner-card.js?v=` plus the first 12 hex characters of the SHA-256 of that body. A `assist_learner/subscribe` event must include `captured`.
+3. Call `homeassistant.restart`. The card URL and the websocket API are registered at startup. The restart call itself times out because Home Assistant drops the socket. Wait until a new websocket auth works, and `marketplace/repository/info` shows `status` `installed`.
+4. GET the card again and confirm the frontend page references `assist-learner-card.js?v=` plus the first 12 hex characters of the SHA-256 of that body. An `assist_learner/subscribe` event must include `captured`.
 
 ## One writer
 
